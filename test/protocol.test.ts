@@ -109,6 +109,45 @@ test('HTTP: the Origin header is left to the caller', async () => {
   expect([ping.status, await ping.json()]).toEqual([200, { jsonrpc: '2.0', id: 1, result: {} }]);
 });
 
+test('HTTP: without a session id, a cancel from another request aborts nothing', async () => {
+  let stopped = 0;
+  const wait = httpHandler({
+    ...server,
+    handlers: {
+      wait: (_params, signal) =>
+        new Promise(resolve =>
+          signal.addEventListener('abort', () => {
+            stopped++;
+            resolve({});
+          }),
+        ),
+    },
+  });
+  const send = (body: string, session?: string, signal?: AbortSignal) =>
+    wait(
+      new Request(url, {
+        method: 'POST',
+        body,
+        ...(session ? { headers: { 'mcp-session-id': session } } : {}),
+        ...(signal ? { signal } : {}),
+      }),
+    );
+  const call = '{"jsonrpc":"2.0","id":1,"method":"wait"}';
+  const cancel = '{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}';
+  const ac = new AbortController();
+  const alone = send(call, undefined, ac.signal);
+  const other = send(call, undefined, ac.signal);
+  const sessioned = send(call, 's1');
+  await new Promise(resolve => setTimeout(resolve, 5));
+
+  expect((await send(cancel)).status).toBe(202);
+  expect(stopped).toBe(0);
+  await send(cancel, 's1');
+  expect([(await sessioned).status, stopped]).toEqual([200, 1]);
+  ac.abort();
+  expect([(await alone).status, (await other).status, stopped]).toEqual([200, 200, 3]);
+});
+
 test('HTTP: an aborted request aborts its running handler', async () => {
   let stopped = false;
   const wait = httpHandler({

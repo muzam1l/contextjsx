@@ -142,9 +142,8 @@ export function httpHandler(server: Server) {
     if (!valid(msg)) return reply(400, failure(idOf(msg), -32600, 'Invalid request'));
 
     const initialize = msg.method === 'initialize' && msg.id !== undefined;
-    const session = initialize
-      ? crypto.randomUUID()
-      : (request.headers.get('mcp-session-id') ?? '');
+    // Without a session id a request gets its own scope, so no other caller can cancel it.
+    const session = (!initialize && request.headers.get('mcp-session-id')) || crypto.randomUUID();
     const out = await handle(msg, session, extra.authInfo, request.signal).catch(() =>
       failure(msg.id, -32603, 'Internal error'),
     );
