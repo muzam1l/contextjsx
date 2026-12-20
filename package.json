@@ -43,6 +43,7 @@
     "bench": "bun run bench/run.ts",
     "emit": "bun run build && bun dist/cli.mjs emit src/context/index.ts --all --out . --index cli.md",
     "prepublishOnly": "bun run gate",
+    "npm-publish": "COREPACK_ENABLE_PROJECT_SPEC=0 npm publish --access public --tag latest --registry=https://registry.npmjs.org --//registry.npmjs.org/:_authToken=\"$NPM_TOKEN\"",
     "gate": "bun run build && bun run check && bun test && bun run bench",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write ."
