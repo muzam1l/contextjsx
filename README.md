@@ -18,9 +18,11 @@ Includes the `contextjsx` command line; `contextjsx --help` lists it.
 
 ## Parts
 
-- **[Core](#core).** Prompts composed like UI in JSX, commands, namespaces and skills typed in code. _0.8 kB_
-- **[Emit](#emit).** Export as MCP instructions, CLI help, argv parsing, Markdown docs and skill files. _4.4 kB_
-- **[Serve](#serve).** Your commands and skills as an MCP server. _4.7 kB_
+- **[Core](#core).** Prompts composed like UI in JSX, commands, namespaces and skills typed in code. _1.1 kB_
+- **[Emit](#emit).** Export as MCP instructions, CLI help, argv parsing, Markdown docs and skill files. _4.6 kB_
+- **[Serve](#serve).** Your commands and skills as an MCP server. _7.8 kB_
+
+Sizes are gzip, each part with the parts it imports.
 
 ## Core
 
