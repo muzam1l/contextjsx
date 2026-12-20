@@ -110,17 +110,19 @@ test('HTTP: the Origin header is left to the caller', async () => {
 });
 
 test('HTTP: without a session id, a cancel from another request aborts nothing', async () => {
+  let began = 0;
   let stopped = 0;
   const wait = httpHandler({
     ...server,
     handlers: {
       wait: (_params, signal) =>
-        new Promise(resolve =>
+        new Promise(resolve => {
+          began++;
           signal.addEventListener('abort', () => {
             stopped++;
             resolve({});
-          }),
-        ),
+          });
+        }),
     },
   });
   const send = (body: string, session?: string, signal?: AbortSignal) =>
@@ -138,7 +140,7 @@ test('HTTP: without a session id, a cancel from another request aborts nothing',
   const alone = send(call, undefined, ac.signal);
   const other = send(call, undefined, ac.signal);
   const sessioned = send(call, 's1');
-  await new Promise(resolve => setTimeout(resolve, 5));
+  while (began < 3) await new Promise(resolve => setTimeout(resolve, 1));
 
   expect((await send(cancel)).status).toBe(202);
   expect(stopped).toBe(0);
@@ -149,17 +151,19 @@ test('HTTP: without a session id, a cancel from another request aborts nothing',
 });
 
 test('HTTP: an aborted request aborts its running handler', async () => {
+  let began = false;
   let stopped = false;
   const wait = httpHandler({
     ...server,
     handlers: {
       wait: (_params, signal) =>
-        new Promise(resolve =>
+        new Promise(resolve => {
+          began = true;
           signal.addEventListener('abort', () => {
             stopped = true;
             resolve({});
-          }),
-        ),
+          });
+        }),
     },
   });
   const ac = new AbortController();
@@ -170,7 +174,7 @@ test('HTTP: an aborted request aborts its running handler', async () => {
       signal: ac.signal,
     }),
   );
-  await new Promise(resolve => setTimeout(resolve, 5));
+  while (!began) await new Promise(resolve => setTimeout(resolve, 1));
   expect(stopped).toBe(false);
   ac.abort();
   expect([(await running).status, stopped]).toEqual([200, true]);
