@@ -19,6 +19,7 @@ Model side: `contextjsx/serve` exposes an app as one MCP server: its commands as
 - `serve` sends `instructions(app)`: the app's instructions, a blank line, then per namespace its description, tool names and skill names. No cap, never truncated.
 - Skills over MCP through `load_skill(name)` only, inline JSX or a markdown `file`. No resources for skills.
 - `serve` is a direct handler map: list, validate, run with `{ signal, authInfo }`, text plus `next` hints; a returned MCP call-tool result passes as is. Invalid arguments return the issues and the schema. Large results are the client's concern.
+- Tool annotations: `readOnlyHint` from `access`, then the command's `mcp.annotations` as given. Resources are the app's own `resources` only; none means no `resources` capability.
 - `handler(app)` is the same server as a fetch-style function, `Request` in and `Response` out, for the app's own route. Authentication, routing, the Origin check and OAuth metadata stay with the app; its `authInfo` reaches `ctx.authInfo` unread. `serve` over HTTP is the local case: loopback, one random token, same-host Origin.
 - No registries, plugins, classes or single-implementation abstractions. Error classes may extend Error.
 

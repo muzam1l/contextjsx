@@ -20,7 +20,7 @@ Includes the `contextjsx` command line; `contextjsx --help` lists it.
 
 - **[Core](#core).** Prompts composed like UI in JSX, commands, namespaces and skills typed in code. _1.1 kB_
 - **[Emit](#emit).** Export as MCP instructions, CLI help, argv parsing, Markdown docs and skill files. _4.6 kB_
-- **[Serve](#serve).** Your commands and skills as an MCP server. _7.8 kB_
+- **[Serve](#serve).** Your commands and skills as an MCP server. _7.7 kB_
 
 Sizes are gzip, each part with the parts it imports.
 
@@ -100,7 +100,7 @@ export const app = defineApp({
 });
 ```
 
-`defineNamespace` groups commands and skills under a word (`task dispatch`, tool `task/dispatch`) and nests. A skill can also be a markdown file: `defineSkill({ file })`, its frontmatter giving name and description. `mcp: false` keeps a command off MCP.
+`defineNamespace` groups commands and skills under a word (`task dispatch`, tool `task/dispatch`) and nests. A skill can also be a markdown file: `defineSkill({ file })`, its frontmatter giving name and description. `mcp: false` keeps a command off MCP; `mcp: { annotations }` states its own tool hints, such as `destructiveHint: false`.
 
 ## Emit
 

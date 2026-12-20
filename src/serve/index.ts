@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as z from 'zod';
 import type { App, Skill } from '../index';
-import { cli, instructions, readSkill, walk, type Entry } from '../emit/index';
+import { instructions, readSkill, walk, type Entry } from '../emit/index';
 import { httpHandler, serveStdio, type McpTool, type Params, type Server } from './protocol';
 
 export type Transport = 'stdio' | { http: { port?: number } };
@@ -64,22 +64,7 @@ function server(app: App): Server {
     return json;
   };
 
-  const resources = [
-    ...(app.resources ?? []).map(resource => ({
-      uri: resource.uri,
-      name: resource.name ?? resource.uri,
-      description: resource.description,
-      mimeType: resource.mimeType,
-      read: () => resource.read(),
-    })),
-    ...[...tools.values()].map(({ id, path, command }) => ({
-      uri: `${app.name}://help/${id}`,
-      name: `help ${path.join(' ')}`,
-      description: command.description,
-      mimeType: 'text/plain',
-      read: () => cli(app, command),
-    })),
-  ];
+  const resources = app.resources ?? [];
 
   return {
     info: {
@@ -99,7 +84,10 @@ function server(app: App): Server {
             name: entry.id,
             description: (entry.command.mcp || undefined)?.description ?? entry.command.description,
             inputSchema: schema(entry),
-            annotations: { readOnlyHint: entry.command.access === 'read' },
+            annotations: {
+              readOnlyHint: entry.command.access === 'read',
+              ...(entry.command.mcp || undefined)?.annotations,
+            },
           })),
           ...(skillsByName.size
             ? [
@@ -168,7 +156,7 @@ function server(app: App): Server {
       'resources/list': () => ({
         resources: resources.map(({ uri, name, description, mimeType }) => ({
           uri,
-          name,
+          name: name ?? uri,
           description,
           ...(mimeType ? { mimeType } : {}),
         })),

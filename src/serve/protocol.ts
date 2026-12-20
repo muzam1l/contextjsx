@@ -1,4 +1,4 @@
-import type { Icon } from '../define';
+import type { Annotations, Icon } from '../define';
 
 export const PROTOCOL = '2025-11-25';
 const VERSIONS = [PROTOCOL, '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -17,7 +17,7 @@ export type McpTool = {
   name: string;
   description?: string;
   inputSchema: Params;
-  annotations?: { readOnlyHint?: boolean };
+  annotations?: Annotations;
 };
 /** The signal aborts on `notifications/cancelled` or when the HTTP request does. */
 export type Handler = (params: Params, signal: AbortSignal, authInfo?: unknown) => unknown;
