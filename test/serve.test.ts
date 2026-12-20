@@ -4,7 +4,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import * as zm from 'zod/mini';
 import { defineApp, defineCommand } from 'contextjsx';
-import { serve } from 'contextjsx/serve';
+import { handler, serve } from 'contextjsx/serve';
 import { instructions } from 'contextjsx/emit';
 import { app, status } from './fixtures/sample-app';
 
@@ -268,7 +268,7 @@ test('serve over stdio resolves done when stdin ends', () => {
   expect([r.status, r.stderr]).toEqual([0, 'closed after stdin ended\n']);
 });
 
-test('serve over HTTP rejects an unauthenticated request, a wrong path and a taken port', async () => {
+test('serve over HTTP rejects an unauthenticated request, a wrong path, a foreign origin and a taken port', async () => {
   const { url, token, close } = await serve(app, { http: { port: 0 } });
   closers.push(close);
   expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/app$/);
@@ -276,7 +276,87 @@ test('serve over HTTP rejects an unauthenticated request, a wrong path and a tak
   const other = new URL('/other', url).href;
   const headers = { Authorization: `Bearer ${token}` };
   expect((await fetch(other, { method: 'POST', headers })).status).toBe(404);
+  const foreign = { ...headers, origin: 'http://evil.example' };
+  expect((await fetch(url!, { method: 'POST', headers: foreign })).status).toBe(403);
   await expect(serve(app, { http: { port: Number(new URL(url!).port) } })).rejects.toThrow();
+});
+
+test('handler mounts in the app route and hands each caller to the command untouched, under 500 ms', async () => {
+  const start = performance.now();
+  const seen: unknown[] = [];
+  const whoami = defineCommand({
+    name: 'whoami',
+    description: 'Say who is calling',
+    access: 'read',
+    run: (_args, ctx) => {
+      seen.push(ctx.authInfo);
+      return ctx.authInfo;
+    },
+  });
+  const mcp = handler(defineApp({ name: 'hosted', description: 'Hosted', commands: [whoami] }));
+  const users: Record<string, { user: string }> = { a: { user: 'ada' }, b: { user: 'bob' } };
+  const route = Bun.serve({
+    port: 0,
+    fetch: request => {
+      const authInfo = users[request.headers.get('authorization')?.slice(7) ?? ''];
+      return authInfo ? mcp(request, { authInfo }) : new Response(null, { status: 401 });
+    },
+  });
+  closers.push(() => route.stop(true));
+
+  expect((await fetch(route.url, { method: 'POST' })).status).toBe(401);
+  for (const key of ['a', 'b']) {
+    const client = new Client({ name: 'test', version: '0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(route.url, {
+        requestInit: { headers: { Authorization: `Bearer ${key}` } },
+      }),
+    );
+    closers.push(() => client.close());
+    expect(texts(await client.callTool({ name: 'whoami', arguments: {} }))).toEqual([
+      JSON.stringify(users[key]),
+    ]);
+  }
+  expect(seen[0]).toBe(users.a);
+  expect(seen[1]).toBe(users.b);
+  expect(performance.now() - start).toBeLessThan(500);
+});
+
+test('a command sees no authInfo when none is passed', async () => {
+  const bare = {
+    ...status,
+    run: (_args: object, ctx: { authInfo?: unknown }) => typeof ctx.authInfo,
+  };
+  const client = await overHttp({ ...app, commands: [bare] });
+  expect(texts(await client.callTool({ name: 'status', arguments: {} }))).toEqual(['undefined']);
+});
+
+test('serve over HTTP aborts the command when the client disconnects', async () => {
+  let started = () => {};
+  const running = new Promise<void>(resolve => (started = resolve));
+  let stopped = () => {};
+  const aborted = new Promise<void>(resolve => (stopped = resolve));
+  const wait = {
+    ...status,
+    run: (_args: object, ctx: { signal?: AbortSignal }) => {
+      ctx.signal!.addEventListener('abort', stopped);
+      started();
+      return aborted;
+    },
+  };
+  const { url, token, close } = await serve({ ...app, commands: [wait] }, { http: { port: 0 } });
+  closers.push(close);
+  const ac = new AbortController();
+  const call = fetch(url!, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status"}}',
+    signal: ac.signal,
+  });
+  await running;
+  ac.abort();
+  await expect(call).rejects.toThrow();
+  await aborted;
 });
 
 test('serverInfo carries the app description and spec fields, instructions stay separate', async () => {

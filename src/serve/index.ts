@@ -119,7 +119,7 @@ function server(app: App): Server {
         ],
       }),
 
-      'tools/call': async (params, signal) => {
+      'tools/call': async (params, signal, authInfo) => {
         const name = params.name as string;
         const args = (params.arguments ?? {}) as Params;
 
@@ -147,7 +147,7 @@ function server(app: App): Server {
           );
 
         try {
-          const result = await command.run(parsed.data, { signal });
+          const result = await command.run(parsed.data, { signal, authInfo });
           if (!(command.mcp || undefined)?.text && toolResult.safeParse(result).success)
             return result;
           const body =
@@ -193,6 +193,11 @@ function server(app: App): Server {
   };
 }
 
+/** A fetch-style MCP endpoint for the app's own route; authentication, routing and the Origin check stay with the app. */
+export function handler(app: App) {
+  return httpHandler(server(app));
+}
+
 /** One tool per command, its path joined with `/`; throws when tool names collide after mapping to `[A-Za-z0-9_-]`. */
 export async function serve(
   app: App,
@@ -206,15 +211,31 @@ export async function serve(
   const handle = httpHandler(mcp);
   const { createServer } = await import('node:http');
   const http = createServer((req, res) => {
-    if (req.headers.authorization !== `Bearer ${token}`) {
-      res.statusCode = 401;
-      return res.end();
-    }
-    if ((req.url ?? '/').split('?')[0] !== `/${app.name}`) {
-      res.statusCode = 404;
-      return res.end();
-    }
-    handle(req, res);
+    const deny = (status: number) => void res.writeHead(status).end();
+    const { authorization, origin } = req.headers;
+    if (authorization !== `Bearer ${token}`) return deny(401);
+    if ((req.url ?? '/').split('?')[0] !== `/${app.name}`) return deny(404);
+    if (origin !== undefined && origin !== `http://${req.headers.host}`) return deny(403);
+
+    const ac = new AbortController();
+    res.once('close', () => ac.abort());
+    const answer = async () => {
+      const post = req.method === 'POST';
+      let body = '';
+      req.setEncoding('utf8');
+      for await (const chunk of req as AsyncIterable<string>) body += chunk;
+      const out = await handle(
+        new Request(`http://${host}/${app.name}`, {
+          method: post ? 'POST' : 'GET',
+          headers: Object.entries(req.headers).map(([name, value]) => [name, String(value)]),
+          body: post ? body : null,
+          signal: ac.signal,
+        }),
+      );
+      res.writeHead(out.status, Object.fromEntries(out.headers));
+      res.end(await out.text());
+    };
+    answer().catch(() => res.destroy());
   });
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject);

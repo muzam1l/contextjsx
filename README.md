@@ -164,6 +164,22 @@ await serve(app, 'stdio');
 const { url, token } = await serve(app, { http: {} });
 ```
 
+Or mount it in your own server, behind your own sign-in:
+
+```ts
+import { handler } from 'contextjsx/serve';
+
+const mcp = handler(app);
+
+export async function POST(request: Request) {
+  const user = await authenticate(request);
+  if (!user) return new Response(null, { status: 401 });
+  return mcp(request, { authInfo: user });
+}
+```
+
+`handler` speaks MCP only. Checking the token and the `Origin` header, the `401` and `403` answers and the OAuth metadata stay in your route; what you pass as `authInfo` reaches every command as `ctx.authInfo`.
+
 Each command becomes a tool, `dispatch` or `task/dispatch`; your instructions and skills come along, loaded by the agent when it needs them. The app's `description`, and its optional `title`, `version`, `websiteUrl` and `icons`, are the server's `serverInfo`; `instructions` say how to use it.
 
 ## Develop

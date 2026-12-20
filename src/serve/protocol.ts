@@ -1,5 +1,3 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-
 import type { Icon } from '../define';
 
 export const PROTOCOL = '2025-11-25';
@@ -21,8 +19,8 @@ export type McpTool = {
   inputSchema: Params;
   annotations?: { readOnlyHint?: boolean };
 };
-/** The signal aborts on `notifications/cancelled`. */
-export type Handler = (params: Params, signal: AbortSignal) => unknown;
+/** The signal aborts on `notifications/cancelled` or when the HTTP request does. */
+export type Handler = (params: Params, signal: AbortSignal, authInfo?: unknown) => unknown;
 /** MCP `Implementation`, the `serverInfo` of `initialize`. */
 export type Implementation = {
   name: string;
@@ -63,7 +61,12 @@ const idOf = (msg: unknown) => {
 /** `scope` keeps request ids of different sessions apart. */
 export function dispatch(server: Server) {
   const sessions = new Map<string, Map<Id, AbortController>>();
-  return async ({ id, method, params = {} }: Message, scope = ''): Promise<Message | undefined> => {
+  return async (
+    { id, method, params = {} }: Message,
+    scope = '',
+    authInfo?: unknown,
+    cancel?: AbortSignal,
+  ): Promise<Message | undefined> => {
     if (method === undefined) return;
     if (id === undefined) {
       if (method === 'notifications/cancelled')
@@ -76,6 +79,7 @@ export function dispatch(server: Server) {
     let running = sessions.get(scope);
     if (!running) sessions.set(scope, (running = new Map<Id, AbortController>()));
     const ac = new AbortController();
+    cancel?.addEventListener('abort', () => ac.abort(), { once: true });
     running.set(id, ac);
     try {
       if (method === 'initialize') {
@@ -95,7 +99,7 @@ export function dispatch(server: Server) {
             ? server.handlers[method]
             : undefined;
       if (!handler) return failure(id, -32601, `Method not found: ${method}`);
-      return { jsonrpc: '2.0', id, result: await handler(params, ac.signal) };
+      return { jsonrpc: '2.0', id, result: await handler(params, ac.signal, authInfo) };
     } catch (e) {
       const code = (e as { code?: unknown }).code;
       return failure(
@@ -110,50 +114,42 @@ export function dispatch(server: Server) {
   };
 }
 
-/** Streamable HTTP, POST and JSON only; authentication and routing stay with the caller. */
+/** Streamable HTTP, POST and JSON only; authentication, routing and the Origin check stay with the caller. */
 export function httpHandler(server: Server) {
   const handle = dispatch(server);
-  const reply = (res: ServerResponse, status: number, body?: Message, session?: string) => {
-    res.writeHead(status, {
-      ...(body ? { 'content-type': 'application/json' } : {}),
-      ...(session ? { 'mcp-session-id': session } : {}),
-      ...(status === 405 ? { allow: 'POST' } : {}),
+  const reply = (status: number, body?: Message, session?: string) =>
+    new Response(body ? JSON.stringify(body) : null, {
+      status,
+      headers: {
+        ...(body ? { 'content-type': 'application/json' } : {}),
+        ...(session ? { 'mcp-session-id': session } : {}),
+        ...(status === 405 ? { allow: 'POST' } : {}),
+      },
     });
-    res.end(body ? JSON.stringify(body) : undefined);
-  };
 
-  const run = async (req: IncomingMessage, res: ServerResponse) => {
-    if (req.method !== 'POST') return reply(res, 405);
-    const { origin, host } = req.headers;
-    if (origin !== undefined && origin !== `http://${host}`) return reply(res, 403);
-    const version = req.headers['mcp-protocol-version'];
-    if (typeof version === 'string' && !VERSIONS.includes(version))
-      return reply(
-        res,
-        400,
-        failure(undefined, -32600, `Unsupported protocol version: ${version}`),
-      );
+  return async (request: Request, extra: { authInfo?: unknown } = {}): Promise<Response> => {
+    if (request.method !== 'POST') return reply(405);
+    const version = request.headers.get('mcp-protocol-version');
+    if (version !== null && !VERSIONS.includes(version))
+      return reply(400, failure(undefined, -32600, `Unsupported protocol version: ${version}`));
 
-    let text = '';
-    req.setEncoding('utf8');
-    for await (const chunk of req as AsyncIterable<string>) text += chunk;
     let msg: unknown;
     try {
-      msg = JSON.parse(text);
+      msg = JSON.parse(await request.text());
     } catch {
-      return reply(res, 400, failure(undefined, -32700, 'Parse error'));
+      return reply(400, failure(undefined, -32700, 'Parse error'));
     }
-    if (!valid(msg)) return reply(res, 400, failure(idOf(msg), -32600, 'Invalid request'));
+    if (!valid(msg)) return reply(400, failure(idOf(msg), -32600, 'Invalid request'));
 
     const initialize = msg.method === 'initialize' && msg.id !== undefined;
-    const header = req.headers['mcp-session-id'];
-    const session = initialize ? crypto.randomUUID() : typeof header === 'string' ? header : '';
-    const out = await handle(msg, session).catch(() => failure(msg.id, -32603, 'Internal error'));
-    if (!out) return reply(res, 202);
-    reply(res, 200, out, initialize ? session : undefined);
-  };
-  return (req: IncomingMessage, res: ServerResponse) => {
-    run(req, res).catch(() => res.destroy());
+    const session = initialize
+      ? crypto.randomUUID()
+      : (request.headers.get('mcp-session-id') ?? '');
+    const out = await handle(msg, session, extra.authInfo, request.signal).catch(() =>
+      failure(msg.id, -32603, 'Internal error'),
+    );
+    if (!out) return reply(202);
+    return reply(200, out, initialize ? session : undefined);
   };
 }
 
