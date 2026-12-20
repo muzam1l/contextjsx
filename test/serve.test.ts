@@ -177,32 +177,43 @@ test('a returned MCP call-tool result serves as is, image block and isError incl
   expect(await client.callTool({ name: 'status', arguments: {} })).toEqual(passed);
 });
 
-test('mcp: false commands are absent from tools, resources and instructions', async () => {
+test('mcp: false commands are absent from tools and instructions', async () => {
   const client = await overHttp(app);
   expect((await client.listTools()).tools.map(tool => tool.name)).not.toContain('login');
-  expect((await client.listResources()).resources.map(r => r.uri)).not.toContain(
-    'app://help/login',
-  );
   expect(client.getInstructions()).not.toContain('login');
 });
 
-test('resources: app resources, then help per command at its / path', async () => {
+test("resources are the app's own; without any the server declares no resources capability", async () => {
   const client = await overHttp(app);
-  const { resources } = await client.listResources();
-  expect(resources.map(resource => resource.uri)).toEqual([
-    'app://engines',
-    'app://help/status',
-    'app://help/task/run',
-    'app://help/task/list',
-    'app://help/agent/integrations/list',
+  expect((await client.listResources()).resources).toEqual([
+    { uri: 'app://engines', name: 'app://engines', description: 'Available engines' },
   ]);
   expect((await client.readResource({ uri: 'app://engines' })).contents[0]).toMatchObject({
     text: 'codex\nclaude',
   });
-  const help = await client.readResource({ uri: 'app://help/agent/integrations/list' });
-  expect((help.contents[0] as { text: string }).text).toStartWith(
-    'agent integrations list <agent>',
+  expect(client.getServerCapabilities()).toEqual({ tools: {}, resources: {} });
+
+  const bare = await overHttp({ ...app, resources: [] });
+  expect(bare.getServerCapabilities()).toEqual({ tools: {} });
+});
+
+test("a command's mcp.annotations are sent as given, readOnlyHint from access when absent", async () => {
+  const hints = { destructiveHint: false, idempotentHint: true, openWorldHint: false };
+  const unblock = {
+    ...status,
+    name: 'unblock',
+    access: 'write' as const,
+    mcp: { annotations: hints },
+  };
+  const stated = { ...status, name: 'stated', mcp: { annotations: { readOnlyHint: false } } };
+  const client = await overHttp(
+    defineApp({ name: 'hints', description: 'Hints', commands: [status, unblock, stated] }),
   );
+  expect((await client.listTools()).tools.map(tool => [tool.name, tool.annotations])).toEqual([
+    ['status', { readOnlyHint: true }],
+    ['unblock', { readOnlyHint: false, ...hints }],
+    ['stated', { readOnlyHint: false }],
+  ]);
 });
 
 test('zod/mini shapes give the schema and validate calls', async () => {

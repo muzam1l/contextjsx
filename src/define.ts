@@ -12,6 +12,14 @@ export interface Next {
   blurb: string;
 }
 
+/** MCP tool hints, sent as given; `readOnlyHint` comes from `access` when absent. */
+export interface Annotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
 export interface Context {
   signal?: AbortSignal;
   /** What the app handed its MCP `handler` for this request; absent elsewhere. */
@@ -34,7 +42,7 @@ export interface Command<S extends Shape = Shape, R = unknown> {
     examples?: string[];
   };
   /** `false` keeps the command off MCP; help and docs still list it. */
-  mcp?: false | { description?: string; text?(result: R): string };
+  mcp?: false | { description?: string; text?(result: R): string; annotations?: Annotations };
 }
 
 export interface Namespace {
