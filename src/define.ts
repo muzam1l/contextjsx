@@ -14,6 +14,8 @@ export interface Next {
 
 export interface Context {
   signal?: AbortSignal;
+  /** What the app handed its MCP `handler` for this request; absent elsewhere. */
+  authInfo?: unknown;
 }
 
 export interface Command<S extends Shape = Shape, R = unknown> {

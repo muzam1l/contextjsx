@@ -28,7 +28,7 @@ const names: Record<string, string[]> = {
     'run',
     'ParseError',
   ],
-  './serve': ['serve'],
+  './serve': ['serve', 'handler'],
 };
 
 test('every subpath in dist exports its named functions', async () => {

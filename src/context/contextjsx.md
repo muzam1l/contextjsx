@@ -46,6 +46,7 @@ Install with `bun add contextjsx` or `npm i contextjsx`; zod 4 is the peer for c
 - Instructions are your `instructions`, then per namespace its description, tool names and skills, each with its description, so a host needs no list of its own.
 - With skills, a `load_skill` tool returns a skill's text by name.
 - `access: 'read'` becomes `readOnlyHint`; invalid arguments return the issues and the schema.
+- `handler(app)` returns `(request, { authInfo }) => Response` for your own route. You check the token and the `Origin` header first; commands read `ctx.authInfo`.
 
 ## Rules
 
